@@ -9,19 +9,30 @@ const User = require("./User");
 
 const app = express();
 
-// ================= MIDDLEWARE =================
-app.use(cors());
+// ================= CORS FIX (🔥 IMPORTANT) =================
+app.use(cors({
+  origin: [
+    "http://localhost:3000",
+    "https://banking-frontend-nine.vercel.app"
+  ],
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  credentials: true
+}));
+
 app.use(express.json());
 
-// Debug logs
+// ================= DEBUG =================
 app.use((req, res, next) => {
   console.log("Request:", req.method, req.url);
   next();
 });
 
-// ================= UTIL =================
+// ================= ROOT ROUTE (FIX "Cannot GET /") =================
+app.get("/", (req, res) => {
+  res.send("🚀 Banking Backend is Running");
+});
 
-// Generate UNIQUE account number
+// ================= UTIL =================
 const generateAccountNumber = async () => {
   let acc;
   let exists = true;
@@ -35,7 +46,7 @@ const generateAccountNumber = async () => {
   return acc;
 };
 
-// ================= DB CHECK (🔥 IMPORTANT FIX) =================
+// ================= DB CHECK =================
 const checkDB = (res) => {
   if (mongoose.connection.readyState !== 1) {
     res.status(500).json({ error: "Database not connected yet. Try again." });
@@ -83,7 +94,7 @@ app.post("/register", async (req, res) => {
 
   } catch (err) {
     console.log("REGISTER ERROR:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Server error while registering" });
   }
 });
 
@@ -100,15 +111,17 @@ app.post("/login", async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET || "secretkey", {
-      expiresIn: "1h"
-    });
+    const token = jwt.sign(
+      { id: user._id },
+      process.env.JWT_SECRET || "secretkey",
+      { expiresIn: "1h" }
+    );
 
-    res.json({ token });
+    res.json({ token, userId: user._id });
 
   } catch (err) {
     console.log("LOGIN ERROR:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Server error during login" });
   }
 });
 
@@ -137,7 +150,7 @@ app.post("/deposit", async (req, res) => {
 
   } catch (err) {
     console.log("DEPOSIT ERROR:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Deposit failed" });
   }
 });
 
@@ -168,7 +181,7 @@ app.post("/withdraw", async (req, res) => {
 
   } catch (err) {
     console.log("WITHDRAW ERROR:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Withdraw failed" });
   }
 });
 
@@ -212,7 +225,7 @@ app.post("/transfer", async (req, res) => {
 
   } catch (err) {
     console.log("TRANSFER ERROR:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Transfer failed" });
   }
 });
 
@@ -227,7 +240,7 @@ app.get("/user/:id", async (req, res) => {
     res.json(user);
 
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to fetch user" });
   }
 });
 
