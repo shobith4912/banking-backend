@@ -9,11 +9,11 @@ const User = require("./User");
 
 const app = express();
 
-// middleware
+// ================= MIDDLEWARE =================
 app.use(cors());
 app.use(express.json());
 
-// debug middleware
+// Debug logs
 app.use((req, res, next) => {
   console.log("Request:", req.method, req.url);
   next();
@@ -35,11 +35,22 @@ const generateAccountNumber = async () => {
   return acc;
 };
 
+// ================= DB CHECK (🔥 IMPORTANT FIX) =================
+const checkDB = (res) => {
+  if (mongoose.connection.readyState !== 1) {
+    res.status(500).json({ error: "Database not connected yet. Try again." });
+    return false;
+  }
+  return true;
+};
+
 // ================= AUTH =================
 
 // REGISTER
 app.post("/register", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const { name, email, password } = req.body;
 
     if (!name || !email || !password) {
@@ -79,6 +90,8 @@ app.post("/register", async (req, res) => {
 // LOGIN
 app.post("/login", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const { email, password } = req.body;
 
     const user = await User.findOne({ email });
@@ -87,7 +100,7 @@ app.post("/login", async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
 
-    const token = jwt.sign({ id: user._id }, "secretkey", {
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET || "secretkey", {
       expiresIn: "1h"
     });
 
@@ -104,6 +117,8 @@ app.post("/login", async (req, res) => {
 // DEPOSIT
 app.post("/deposit", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const { id, amount } = req.body;
     const amt = Number(amount);
 
@@ -129,6 +144,8 @@ app.post("/deposit", async (req, res) => {
 // WITHDRAW
 app.post("/withdraw", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const { id, amount } = req.body;
     const amt = Number(amount);
 
@@ -158,6 +175,8 @@ app.post("/withdraw", async (req, res) => {
 // TRANSFER
 app.post("/transfer", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const { fromId, toAccountNumber, amount } = req.body;
     const amt = Number(amount);
 
@@ -200,6 +219,8 @@ app.post("/transfer", async (req, res) => {
 // GET USER
 app.get("/user/:id", async (req, res) => {
   try {
+    if (!checkDB(res)) return;
+
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: "User not found" });
 
@@ -212,7 +233,6 @@ app.get("/user/:id", async (req, res) => {
 
 // ================= START SERVER =================
 
-// ✅ CONNECT FIRST → THEN START SERVER
 mongoose.connect(process.env.MONGO_URI)
   .then(() => {
     console.log("MongoDB connected ✅");
