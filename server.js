@@ -1,0 +1,216 @@
+const express = require("express");
+const cors = require("cors");
+const mongoose = require("mongoose");
+const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
+const User = require("./User");
+
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+// Debug middleware
+app.use((req, res, next) => {
+  console.log("Request:", req.method, req.url);
+  next();
+});
+
+// MongoDB connection
+mongoose.connect("mongodb://127.0.0.1:27017/bankDB")
+  .then(() => console.log("MongoDB connected ✅"))
+  .catch(err => console.log(err));
+
+// ================= UTIL =================
+
+// Generate UNIQUE account number
+const generateAccountNumber = async () => {
+  let acc;
+  let exists = true;
+
+  while (exists) {
+    acc = "ACC" + Math.floor(100000000 + Math.random() * 900000000);
+    const user = await User.findOne({ accountNumber: acc });
+    if (!user) exists = false;
+  }
+
+  return acc;
+};
+
+// ================= AUTH =================
+
+// REGISTER
+app.post("/register", async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: "All fields required" });
+    }
+
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({ message: "User already exists" });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const accountNumber = await generateAccountNumber();
+
+    const user = new User({
+      name,
+      email,
+      password: hashedPassword,
+      accountNumber
+    });
+
+    await user.save();
+
+    res.status(201).json({
+      message: "User registered successfully",
+      accountNumber
+    });
+
+  } catch (err) {
+    console.log("REGISTER ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// LOGIN
+app.post("/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    const user = await User.findOne({ email });
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
+
+    const token = jwt.sign({ id: user._id }, "secretkey", {
+      expiresIn: "1h"
+    });
+
+    res.json({ token });
+
+  } catch (err) {
+    console.log("LOGIN ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ================= BANKING =================
+
+// DEPOSIT
+app.post("/deposit", async (req, res) => {
+  try {
+    const { id, amount } = req.body;
+    const amt = Number(amount);
+
+    if (!id || isNaN(amt) || amt <= 0) {
+      return res.status(400).json({ message: "Invalid amount" });
+    }
+
+    const user = await User.findById(id);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    user.balance += amt;
+    user.transactions.push({ type: "deposit", amount: amt });
+
+    await user.save();
+    res.json(user);
+
+  } catch (err) {
+    console.log("DEPOSIT ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// WITHDRAW
+app.post("/withdraw", async (req, res) => {
+  try {
+    const { id, amount } = req.body;
+    const amt = Number(amount);
+
+    if (!id || isNaN(amt) || amt <= 0) {
+      return res.status(400).json({ message: "Invalid amount" });
+    }
+
+    const user = await User.findById(id);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    if (user.balance < amt) {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
+
+    user.balance -= amt;
+    user.transactions.push({ type: "withdraw", amount: amt });
+
+    await user.save();
+    res.json(user);
+
+  } catch (err) {
+    console.log("WITHDRAW ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// TRANSFER
+app.post("/transfer", async (req, res) => {
+  try {
+    const { fromId, toAccountNumber, amount } = req.body;
+    const amt = Number(amount);
+
+    if (!fromId || !toAccountNumber || isNaN(amt) || amt <= 0) {
+      return res.status(400).json({ message: "Invalid data" });
+    }
+
+    const sender = await User.findById(fromId);
+    const receiver = await User.findOne({ accountNumber: toAccountNumber });
+
+    if (!sender || !receiver) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (sender.accountNumber === toAccountNumber) {
+      return res.status(400).json({ message: "Cannot transfer to same account" });
+    }
+
+    if (sender.balance < amt) {
+      return res.status(400).json({ message: "Insufficient balance" });
+    }
+
+    sender.balance -= amt;
+    receiver.balance += amt;
+
+    sender.transactions.push({ type: "sent", amount: amt });
+    receiver.transactions.push({ type: "received", amount: amt });
+
+    await sender.save();
+    await receiver.save();
+
+    res.json(sender);
+
+  } catch (err) {
+    console.log("TRANSFER ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET USER
+app.get("/user/:id", async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    res.json(user);
+
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// START
+app.listen(5001, () => {
+  console.log("Server running on http://localhost:5001");
+});
