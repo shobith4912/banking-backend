@@ -1,3 +1,5 @@
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
@@ -7,19 +9,15 @@ const User = require("./User");
 
 const app = express();
 
+// middleware
 app.use(cors());
 app.use(express.json());
 
-// Debug middleware
+// debug middleware
 app.use((req, res, next) => {
   console.log("Request:", req.method, req.url);
   next();
 });
-
-// MongoDB connection
-mongoose.connect("mongodb://127.0.0.1:27017/bankDB")
-  .then(() => console.log("MongoDB connected ✅"))
-  .catch(err => console.log(err));
 
 // ================= UTIL =================
 
@@ -60,7 +58,9 @@ app.post("/register", async (req, res) => {
       name,
       email,
       password: hashedPassword,
-      accountNumber
+      accountNumber,
+      balance: 0,
+      transactions: []
     });
 
     await user.save();
@@ -210,7 +210,19 @@ app.get("/user/:id", async (req, res) => {
   }
 });
 
-// START
-app.listen(5001, () => {
-  console.log("Server running on http://localhost:5001");
-});
+// ================= START SERVER =================
+
+// ✅ CONNECT FIRST → THEN START SERVER
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log("MongoDB connected ✅");
+
+    const PORT = process.env.PORT || 5001;
+
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  })
+  .catch(err => {
+    console.error("MongoDB connection error ❌:", err);
+  });
